@@ -244,6 +244,7 @@
     .stage-wrapper {
       position: relative;
       flex: 1;
+      min-width: 0;
       height: 100%;
       display: flex;
       align-items: center;
@@ -254,7 +255,7 @@
 
     .slide {
       position: absolute;
-      width: min(1200px, 94%);
+      width: 95%;
       height: min(680px, 92%);
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
@@ -267,10 +268,14 @@
       opacity: 0;
       transform: scale(0.96) translateY(12px);
       pointer-events: none;
-      transition: opacity 320ms var(--ease-out), transform 360ms var(--ease-out);
+      transition: opacity 320ms var(--ease-out), transform 360ms var(--ease-out), width 340ms var(--ease-out);
       overflow-y: auto;
       scrollbar-width: thin;
       scrollbar-color: rgba(251, 191, 36, 0.2) transparent;
+    }
+
+    .presenter-mode-active .slide {
+      width: min(1200px, 94%);
     }
 
     .slide.active {
@@ -290,19 +295,24 @@
        ========================================================================== */
     .presenter-panel {
       width: 420px;
+      flex-shrink: 0;
       height: 100%;
       background: rgba(17, 24, 39, 0.96);
       border-left: 1px solid var(--border-subtle);
       backdrop-filter: blur(20px);
       display: flex;
       flex-direction: column;
-      transform: translateX(100%);
-      transition: transform 340ms var(--ease-out);
+      margin-right: -420px;
+      opacity: 0;
+      pointer-events: none;
+      transition: margin-right 340ms var(--ease-out), opacity 240ms var(--ease-out), transform 340ms var(--ease-out);
       z-index: 15;
     }
 
     .presenter-mode-active .presenter-panel {
-      transform: translateX(0);
+      margin-right: 0;
+      opacity: 1;
+      pointer-events: auto;
     }
 
     .presenter-header {
@@ -458,6 +468,55 @@
       font-family: var(--font-mono);
       font-size: 0.82rem;
       color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .dock-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .slide-jump-select {
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      height: 32px;
+      max-width: 300px;
+      min-width: 180px;
+      padding: 0 30px 0 12px;
+      border-radius: 8px;
+      background-color: rgba(31, 41, 55, 0.9);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23fbbf24' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      outline: none;
+      text-overflow: ellipsis;
+      overflow: hidden;
+      white-space: nowrap;
+      transition: var(--transition-fast);
+    }
+
+    .slide-jump-select:hover {
+      background-color: var(--bg-card-hover);
+      border-color: var(--border-focus);
+    }
+
+    .slide-jump-select:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2);
+    }
+
+    .slide-jump-select option {
+      background-color: #111827;
+      color: #fefce8;
     }
 
     /* ==========================================================================
@@ -829,6 +888,18 @@
         width: 100%;
         position: absolute;
         inset: 0;
+        margin-right: 0;
+        transform: translateX(100%);
+      }
+      .presenter-mode-active .presenter-panel {
+        transform: translateX(0);
+      }
+      .slide-jump-select {
+        max-width: 170px;
+        min-width: 120px;
+      }
+      .progress-bar-container {
+        margin: 0 12px;
       }
     }
   </style>
@@ -1804,8 +1875,11 @@
 
     <!-- Bottom Dock with Progress and Navigation -->
     <footer class="bottom-dock">
-      <div style="display: flex; align-items: center; gap: 8px;">
+      <div class="dock-left">
         <span class="slide-counter"><span id="currentNum">1</span> / 13</span>
+        <select id="slideSelector" class="slide-jump-select" aria-label="Ir directamente a una diapositiva" title="Seleccionar diapositiva para ir directamente">
+          <!-- Populated via JS -->
+        </select>
       </div>
 
       <div class="progress-bar-container">
@@ -2022,6 +2096,7 @@ Aquí hablaremos de cómo estará organizado nuestro plan de entrenamiento.`,
     // DOM Elements
     const slides = document.querySelectorAll('.slide');
     const currentNumEl = document.getElementById('currentNum');
+    const slideSelector = document.getElementById('slideSelector');
     const progressFillEl = document.getElementById('progressFill');
     const btnPrev = document.getElementById('btnPrev');
     const btnNext = document.getElementById('btnNext');
@@ -2054,13 +2129,48 @@ Aquí hablaremos de cómo estará organizado nuestro plan de entrenamiento.`,
 
     // Initialize Presentation
     function init() {
+      buildSlideSelector();
       buildOverviewGrid();
-      goToSlide(1);
+      const initialSlide = getSlideFromHash() || 1;
+      goToSlide(initialSlide, { updateHash: true, replaceHash: true });
       setupEvents();
     }
 
-    function goToSlide(index) {
+    function buildSlideSelector() {
+      slideSelector.innerHTML = '';
+      SLIDES_DATA.forEach((s) => {
+        const option = document.createElement('option');
+        option.value = String(s.num);
+        option.textContent = `${s.num}. ${s.title}`;
+        slideSelector.appendChild(option);
+      });
+    }
+
+    function getSlideFromHash() {
+      const match = window.location.hash.match(/^#(?:slide-)?(\d+)$/i);
+      if (!match) return null;
+      const num = parseInt(match[1], 10);
+      if (num >= 1 && num <= totalSlides) return num;
+      return null;
+    }
+
+    function syncUrlHash(slideNum, replace = false) {
+      const targetHash = `#slide-${slideNum}`;
+      if (window.location.hash === targetHash) return;
+      try {
+        if (replace) {
+          history.replaceState(null, '', targetHash);
+        } else {
+          history.pushState(null, '', targetHash);
+        }
+      } catch (err) {
+        window.location.hash = targetHash;
+      }
+    }
+
+    function goToSlide(index, options = {}) {
       if (index < 1 || index > totalSlides) return;
+      const { updateHash = true, replaceHash = false } = options;
       
       const prevSlide = currentSlide;
       currentSlide = index;
@@ -2075,10 +2185,17 @@ Aquí hablaremos de cómo estará organizado nuestro plan de entrenamiento.`,
         }
       });
 
-      // Update counters & progress bar
+      // Update counters, jump selector & progress bar
       currentNumEl.textContent = currentSlide;
+      if (slideSelector.value !== String(currentSlide)) {
+        slideSelector.value = String(currentSlide);
+      }
       const progressPercent = (currentSlide / totalSlides) * 100;
       progressFillEl.style.width = `${progressPercent}%`;
+
+      if (updateHash) {
+        syncUrlHash(currentSlide, replaceHash);
+      }
 
       // Update Buttons state
       btnPrev.disabled = currentSlide === 1;
@@ -2216,6 +2333,25 @@ Aquí hablaremos de cómo estará organizado nuestro plan de entrenamiento.`,
     function setupEvents() {
       btnPrev.addEventListener('click', () => goToSlide(currentSlide - 1));
       btnNext.addEventListener('click', () => goToSlide(currentSlide + 1));
+      slideSelector.addEventListener('change', (e) => {
+        const targetSlide = parseInt(e.target.value, 10);
+        if (!Number.isNaN(targetSlide)) {
+          goToSlide(targetSlide);
+        }
+        slideSelector.blur();
+      });
+      window.addEventListener('hashchange', () => {
+        const hashSlide = getSlideFromHash();
+        if (hashSlide && hashSlide !== currentSlide) {
+          goToSlide(hashSlide, { updateHash: false });
+        }
+      });
+      window.addEventListener('popstate', () => {
+        const hashSlide = getSlideFromHash();
+        if (hashSlide && hashSlide !== currentSlide) {
+          goToSlide(hashSlide, { updateHash: false });
+        }
+      });
       btnPresenter.addEventListener('click', togglePresenter);
       btnClosePresenter.addEventListener('click', togglePresenter);
       btnOverview.addEventListener('click', openOverview);
@@ -2225,6 +2361,10 @@ Aquí hablaremos de cómo estará organizado nuestro plan de entrenamiento.`,
 
       // Keyboard shortcuts
       window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+          return;
+        }
+
         // Space with Shift toggles timer
         if (e.code === 'Space' && e.shiftKey) {
           e.preventDefault();
